@@ -28,7 +28,12 @@ public class KoreaderUserService {
 
     @Transactional
     public KoreaderUser upsertUser(String username, String rawPassword) {
-        Long ownerId = authService.getAuthenticatedUser().getId();
+        return upsertUserFor(authService.getAuthenticatedUser().getId(), username, rawPassword);
+    }
+
+    /** Creates or replaces the KOReader-sync login of {@code ownerId}; the caller checks it may do so. */
+    @Transactional
+    public KoreaderUser upsertUserFor(Long ownerId, String username, String rawPassword) {
         BookLoreUserEntity owner = userRepository.findById(ownerId)
                 .orElseThrow(() -> ApiError.USER_NOT_FOUND.createException(ownerId));
 
@@ -62,9 +67,18 @@ public class KoreaderUserService {
         return koreaderUserMapper.toDto(user);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<KoreaderUser> findUserFor(Long ownerId) {
+        return koreaderUserRepository.findByBookLoreUserId(ownerId).map(koreaderUserMapper::toDto);
+    }
+
     @Transactional
     public void toggleSync(boolean enabled) {
-        Long id = authService.getAuthenticatedUser().getId();
+        setSyncEnabledFor(authService.getAuthenticatedUser().getId(), enabled);
+    }
+
+    @Transactional
+    public void setSyncEnabledFor(Long id, boolean enabled) {
         KoreaderUserEntity user = koreaderUserRepository.findByBookLoreUserId(id)
                 .orElseThrow(() -> ApiError.GENERIC_NOT_FOUND.createException("Koreader user not found for BookLore user ID: " + id));
         user.setSyncEnabled(enabled);

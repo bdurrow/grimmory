@@ -2,6 +2,7 @@ package org.booklore.service.opds;
 
 import lombok.RequiredArgsConstructor;
 import org.booklore.config.security.service.AuthenticationService;
+import org.booklore.exception.ApiError;
 import org.booklore.mapper.OpdsUserV2Mapper;
 import org.booklore.model.dto.BookLoreUser;
 import org.booklore.model.dto.OpdsUserV2;
@@ -43,10 +44,14 @@ public class OpdsUserV2Service {
     }
 
     public OpdsUserV2 createOpdsUser(OpdsUserV2CreateRequest request) {
+        return createOpdsUserFor(authenticationService.getAuthenticatedUser().getId(), request);
+    }
+
+    /** Creates an OPDS login owned by {@code ownerId}; the caller checks it may do so. */
+    public OpdsUserV2 createOpdsUserFor(Long ownerId, OpdsUserV2CreateRequest request) {
         try {
-            BookLoreUser bookLoreUser = authenticationService.getAuthenticatedUser();
-            BookLoreUserEntity userEntity = userRepository.findById(bookLoreUser.getId())
-                    .orElseThrow(() -> new UsernameNotFoundException("User not found with ID: " + bookLoreUser.getId()));
+            BookLoreUserEntity userEntity = userRepository.findById(ownerId)
+                    .orElseThrow(() -> new UsernameNotFoundException("User not found with ID: " + ownerId));
 
             OpdsUserV2Entity opdsUserV2 = OpdsUserV2Entity.builder()
                     .user(userEntity)
@@ -64,6 +69,20 @@ public class OpdsUserV2Service {
             }
             throw e;
         }
+    }
+
+    public List<OpdsUserV2> getOpdsUsersFor(Long ownerId) {
+        return mapper.toDto(opdsUserV2Repository.findByUserId(ownerId));
+    }
+
+    /** Deletes an OPDS login of {@code ownerId}; the caller checks it may do so. */
+    public void deleteOpdsUserFor(Long ownerId, Long opdsUserId) {
+        OpdsUserV2Entity user = opdsUserV2Repository.findByIdWithUser(opdsUserId)
+                .filter(u -> u.getUser().getId().equals(ownerId))
+                .orElseThrow(() -> ApiError.GENERIC_NOT_FOUND.createException("OPDS user not found: " + opdsUserId));
+        String username = user.getUsername();
+        opdsUserV2Repository.delete(user);
+        auditService.log(AuditAction.OPDS_USER_DELETED, "OpdsUser", opdsUserId, "Deleted OPDS user: " + username);
     }
 
     public void deleteOpdsUser(Long userId) {

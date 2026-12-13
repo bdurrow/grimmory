@@ -233,4 +233,38 @@ class OpdsUserV2ServiceTest {
         assertEquals("encoded-secret", captured.getPasswordHash());
         assertSame(userEntity, captured.getUser());
     }
+
+    @Test
+    void deleteOpdsUserFor_onlyDeletesALoginOwnedByThatUser() {
+        BookLoreUserEntity ownerEntity = mock(BookLoreUserEntity.class);
+        when(ownerEntity.getId()).thenReturn(9L);
+        OpdsUserV2Entity target = mock(OpdsUserV2Entity.class);
+        when(target.getUser()).thenReturn(ownerEntity);
+        when(opdsUserV2Repository.findByIdWithUser(200L)).thenReturn(Optional.of(target));
+
+        assertThrows(org.booklore.exception.APIException.class, () -> service.deleteOpdsUserFor(10L, 200L));
+        verify(opdsUserV2Repository, never()).delete(any());
+
+        service.deleteOpdsUserFor(9L, 200L);
+        verify(opdsUserV2Repository).delete(target);
+    }
+
+    @Test
+    void createOpdsUserFor_ownsTheLoginByTheGivenUser_notTheCaller() {
+        BookLoreUserEntity kid = new BookLoreUserEntity();
+        kid.setId(5L);
+        when(userRepository.findById(5L)).thenReturn(Optional.of(kid));
+        when(passwordEncoder.encode("test-password-1")).thenReturn("encoded");
+        when(opdsUserV2Repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(mapper.toDto(any(OpdsUserV2Entity.class))).thenReturn(OpdsUserV2.builder().id(1L).build());
+
+        OpdsUserV2CreateRequest request = new OpdsUserV2CreateRequest();
+        request.setUsername("kid-kindle");
+        request.setPassword("test-password-1");
+        service.createOpdsUserFor(5L, request);
+
+        verify(opdsUserV2Repository).save(entityCaptor.capture());
+        assertEquals(5L, entityCaptor.getValue().getUser().getId());
+        verifyNoInteractions(authenticationService);
+    }
 }
